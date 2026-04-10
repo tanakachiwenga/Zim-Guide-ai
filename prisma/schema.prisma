@@ -1,0 +1,490 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                    String     @id @default(cuid())
+  email                 String     @unique
+  name                  String?
+  passwordHash          String?
+  phone                 String?
+  profileImage          String?
+  userType              UserType   @default(TOURIST)
+  
+  // Authentication
+  emailVerified         DateTime?
+  sessions              Session[]
+  
+  // Tourist-specific
+  wallet                Wallet?
+  trips                 Trip[]
+  groups                Group[]
+  expenses              Expense[]
+  reviews               Review[]
+  savedLocations        SavedLocation[]
+  aiPreferences         AIPreferences?
+  offlineMapSyncs       OfflineMapSync[]
+  
+  // Vendor-specific
+  vendorProfile         VendorProfile?
+  qrPayments            QRPayment[]
+  
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+}
+
+enum UserType {
+  TOURIST
+  VENDOR
+  LOCAL_GUIDE
+  ADMIN
+}
+
+model Session {
+  id           String     @id @default(cuid())
+  sessionToken String     @unique
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expires      DateTime
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+}
+
+model Wallet {
+  id                    String     @id @default(cuid())
+  userId                String     @unique
+  user                  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  balance               Float      @default(0)
+  currency              String     @default("USD")
+  stripeCustomerId      String?
+  
+  linkedCards           LinkedCard[]
+  transactions          Transaction[]
+  groupPurses           GroupPurse[]
+  
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+}
+
+model LinkedCard {
+  id                    String     @id @default(cuid())
+  walletId              String
+  wallet                Wallet     @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  
+  stripePaymentMethodId String     @unique
+  cardBrand             String
+  last4                 String
+  expiryMonth           Int
+  expiryYear            Int
+  isDefault             Boolean    @default(false)
+  
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+}
+
+model Transaction {
+  id                    String     @id @default(cuid())
+  walletId              String
+  wallet                Wallet     @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  
+  type                  TransactionType
+  amount                Float
+  currency              String
+  status                PaymentStatus @default(PENDING)
+  
+  description           String?
+  stripeTransactionId   String?
+  relatedQRPayment      QRPayment?
+  expenseId             String?
+  expense               Expense?   @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+  
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+  
+  @@index([walletId])
+  @@index([status])
+}
+
+enum TransactionType {
+  TOPUP
+  PAYMENT
+  REFUND
+  SPLIT_EXPENSE
+  VENDOR_PAYMENT
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+model QRPayment {
+  id                    String     @id @default(cuid())
+  transactionId         String     @unique
+  transaction           Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  
+  vendorId              String
+  vendor                User       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  
+  qrCode                String     @unique
+  amount                Float
+  currency              String
+  description           String?
+  
+  createdAt             DateTime   @default(now())
+  expiredAt             DateTime
+  scannedAt             DateTime?
+  
+  @@index([vendorId])
+  @@index([qrCode])
+}
+
+model VendorProfile {
+  id                    String     @id @default(cuid())
+  userId                String     @unique
+  user                  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  businessName          String
+  businessType          VendorType
+  description           String?
+  businessImage         String?
+  
+  location              String
+  latitude              Float?
+  longitude             Float?
+  
+  phone                 String
+  bankAccount           String?
+  
+  isVerified            Boolean    @default(false)
+  verificationDocument  String?
+  verificationDate      DateTime?
+  
+  averageRating         Float      @default(0)
+  totalReviews          Int        @default(0)
+  
+  reviews               Review[]
+  recommendations       Recommendation[]
+  
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+}
+
+enum VendorType {
+  RESTAURANT
+  CURIO_SHOP
+  ACCOMMODATION
+  TOUR_OPERATOR
+  ARTISAN
+  CRAFT_VENDOR
+  OTHER
+}
+
+model Trip {
+  id                    String     @id @default(cuid())
+  userId                String
+  user                  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  title                 String
+  description           String?
+  
+  startDate             DateTime
+  endDate               DateTime
+  
+  destination           String
+  latitude              Float?
+  longitude             Float?
+  
+  locations             Location[]
+  expenses              Expense[]
+  aiItinerary           AIItinerary?
+  
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+  
+  @@index([userId])
+}
+
+model Location {
+  id                    String     @id @default(cuid())
+  tripId                String
+  trip                  Trip       @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  
+  name                  String
+  description           String?
+  type                  LocationType
+  
+  latitude              Float
+  longitude             Float
+  address               String?
+  
+  historicalContext     String?
+  culturalSignificance  String?
+  
+  offlineMapUrl         String?
+  
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+  
+  @@index([tripId])
+}
+
+enum LocationType {
+  HERITAGE_SITE
+  NATIONAL_PARK
+  RESTAURANT
+  ACCOMMODATION
+  MARKET
+  CULTURAL_CENTER
+  NATURAL_WONDER
+  OTHER
+}
+
+model SavedLocation {
+  id                    String     @id @default(cuid())
+  userId                String
+  user                  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  name                  String
+  latitude              Float
+  longitude             Float
+  address               String?
+  description           String?
+  
+  createdAt             DateTime   @default(now())
+  
+  @@unique([userId, latitude, longitude])
+}
+
+model Group {
+  id                    String     @id @default(cuid())
+  creatorId             String
+  creator               User       @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  
+  name                  String
+  description           String?
+  
+  members               GroupMember[]
+  purse                 GroupPurse?
+  expenses              Expense[]
+  
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+  
+  @@index([creatorId])
+}
+
+model GroupMember {
+  id                    String     @id @default(cuid())
+  groupId               String
+  group                 Group      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  
+  memberId              String
+  role                  GroupRole  @default(MEMBER)
+  joinedAt              DateTime   @default(now())
+  
+  @@unique([groupId, memberId])
+  @@index([groupId])
+}
+
+enum GroupRole {
+  ADMIN
+  MEMBER
+}
+
+model GroupPurse {
+  id                    String     @id @default(cuid())
+  groupId               String     @unique
+  group                 Group      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  
+  walletId              String
+  wallet                Wallet     @relation(fields: [walletId], references: [id], onDelete: SetNull)
+  
+  balance               Float      @default(0)
+  description           String?
+  
+  contributions         PurseContribution[]
+  
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+}
+
+model PurseContribution {
+  id                    String     @id @default(cuid())
+  purseId               String
+  purse                 GroupPurse @relation(fields: [purseId], references: [id], onDelete: Cascade)
+  
+  contributorId        String
+  amount                Float
+  
+  createdAt             DateTime   @default(now())
+  
+  @@index([purseId])
+}
+
+model Expense {
+  id                    String     @id @default(cuid())
+  tripId                String?
+  trip                  Trip?      @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  
+  groupId               String?
+  group                 Group?     @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  
+  payerId               String
+  payer                 User       @relation(fields: [payerId], references: [id], onDelete: Cascade)
+  
+  description           String
+  amount                Float
+  currency              String     @default("USD")
+  
+  category              ExpenseCategory
+  
+  splits                ExpenseSplit[]
+  transaction           Transaction?
+  
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+  
+  @@index([groupId])
+  @@index([payerId])
+}
+
+model ExpenseSplit {
+  id                    String     @id @default(cuid())
+  expenseId             String
+  expense               Expense    @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  
+  userId                String
+  amount                Float
+  isPaid                Boolean    @default(false)
+  
+  @@unique([expenseId, userId])
+}
+
+enum ExpenseCategory {
+  ACCOMMODATION
+  FOOD
+  TRANSPORT
+  ACTIVITY
+  SHOPPING
+  OTHER
+}
+
+model Review {
+  id                    String     @id @default(cuid())
+  authorId              String
+  author                User       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  
+  vendorProfileId       String
+  vendorProfile         VendorProfile @relation(fields: [vendorProfileId], references: [id], onDelete: Cascade)
+  
+  rating                Int        // 1-5
+  comment               String?
+  
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+  
+  @@unique([authorId, vendorProfileId])
+  @@index([vendorProfileId])
+}
+
+model AIItinerary {
+  id                    String     @id @default(cuid())
+  tripId                String     @unique
+  trip                  Trip       @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  
+  itineraryData         Json       // Stores AI-generated itinerary
+  historicalContext     String?
+  culturalNotes         String?
+  
+  generatedAt           DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+}
+
+model AIPreferences {
+  id                    String     @id @default(cuid())
+  userId                String     @unique
+  user                  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  languagePreference    String     @default("en") // en, sn (Shona), nd (Ndebele)
+  voiceAssistantEnabled Boolean    @default(true)
+  culturalInsights      Boolean    @default(true)
+  
+  interests             String[]   // e.g., ["history", "nature", "culture", "food"]
+  
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+}
+
+model OfflineMapSync {
+  id                    String     @id @default(cuid())
+  userId                String
+  user                  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  tripId                String?
+  latitude              Float
+  longitude             Float
+  zoomLevel             Int
+  
+  mapDataPath           String
+  syncedAt              DateTime   @default(now())
+  expiresAt             DateTime
+  
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Analytics {
+  id                    String     @id @default(cuid())
+  
+  metric                String
+  value                 Float
+  currency              String?
+  
+  date                  DateTime   @default(now())
+  period                String     // "daily", "weekly", "monthly"
+  
+  metadata              Json?
+  
+  @@index([metric, date])
+}
+
+model Recommendation {
+  id                    String     @id @default(cuid())
+  
+  vendorProfileId       String
+  vendorProfile         VendorProfile @relation(fields: [vendorProfileId], references: [id], onDelete: Cascade)
+  
+  recommendationType    RecommendationType
+  score                 Float      // Relevance score
+  
+  reason                String?
+  metadata              Json?
+  
+  createdAt             DateTime   @default(now())
+  
+  @@index([vendorProfileId])
+  @@index([score])
+}
+
+enum RecommendationType {
+  TRENDING
+  HIGHLY_RATED
+  AUTHENTIC_EXPERIENCE
+  BUDGET_FRIENDLY
+  COMMUNITY_FAVORITE
+}
+
+
